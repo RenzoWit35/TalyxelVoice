@@ -310,6 +310,14 @@ pub async fn transcribe(
             let text = transcribe_remote(&settings.remote, &req).await?;
             Ok(Transcript { text, language: req.language })
         }
+        Engine::OpenRouter => {
+            let remote = settings.openrouter.stt();
+            if remote.api_key.is_empty() {
+                bail!("add your OpenRouter API key under Engine");
+            }
+            let text = transcribe_remote(&remote, &req).await?;
+            Ok(Transcript { text, language: req.language })
+        }
         Engine::Local => {
             let model = crate::settings::model_path(models_dir, &settings.local_model);
             // whisper is CPU-bound; keep it off the async workers.

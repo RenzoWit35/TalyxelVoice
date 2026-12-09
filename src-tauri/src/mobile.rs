@@ -44,7 +44,9 @@ pub(crate) struct Dictated {
 
 /// There's no llama-server on Android: the text model is always "my server".
 fn for_android(mut settings: Settings) -> Settings {
-    settings.text_model.engine = Engine::Remote;
+    if settings.text_model.engine == Engine::Local {
+        settings.text_model.engine = Engine::Remote;
+    }
     settings.gpu = false;
     settings
 }
@@ -143,6 +145,7 @@ async fn dictate(app: &AppHandle, pcm: Vec<f32>, rate: u32, summary: bool) -> an
         engine: match settings.engine {
             Engine::Local => format!("local · {}", settings.local_model),
             Engine::Remote => format!("server · {}", settings.remote.model),
+            Engine::OpenRouter => format!("openrouter · {}", settings.openrouter.stt_model),
         },
         latency_ms,
         at: history::now(),

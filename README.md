@@ -71,7 +71,9 @@ After whisper, each dictation goes through the mode picked under **Cleanup & sum
 - **Clean up** (default): filler words (uh, um, eh) and stutters ("we should, we should") are
   removed by rules. Instant, no model.
 - **Medium**: clean up, then a text model fixes punctuation and self-corrections only.
-- **Format**: clean up, then a text model adds paragraphs and bullet lists.
+- **Format**: clean up, then a text model adds paragraphs and bullet lists. Instead of the built-in
+  styles (text, note, list, time log, prompt), **Your prompt** runs your own instruction on every
+  dictation; per-app modes can use it too.
 
 The **summary hotkey** (default `Alt+Shift+Space`) works like the dictation hotkey but pastes a
 few bullets summarizing what you said.
@@ -83,7 +85,8 @@ It runs in a separate `llama-server` process: started when you press a hotkey th
 loads while you talk), stopped after 5 minutes idle, and tied to the app with a Windows job object so
 it can't outlive a crash. It uses a third of the cores, and adds a few seconds per dictation on a
 laptop CPU. For better and faster results, point it at a bigger model on your server
-(`/v1/chat/completions`: llama-server, Ollama, LM Studio, vLLM). If the model fails or answers with
+(`/v1/chat/completions`: llama-server, Ollama, LM Studio, vLLM), or pick **OpenRouter** and use any
+hosted model with your own API key. If the model fails or answers with
 something that isn't a rewrite, the plain text is pasted and the pill says so.
 
 ## Hotkeys
@@ -92,7 +95,7 @@ something that isn't a rewrite, the plain text is pasted and the pill says so.
 |---|---|
 | `Ctrl+Shift+Space` | Hold to dictate, tap for hands-free. Pastes where the cursor is. |
 | `Alt+Shift+Space` | Same, but pastes a few summary bullets. |
-| `Ctrl+Alt+P` | Rewrites the **selected** text with the chosen transform: polish, list, translate to English, shorter, friendlier, formal, or prompt engineer (rough thoughts into a structured AI prompt). The selection's language is detected from its words, so a Dutch selection comes back in Dutch; a selection too short to tell uses the Language setting. |
+| `Ctrl+Alt+P` | Rewrites the **selected** text with the chosen transform: polish, list, translate to English, shorter, friendlier, formal, prompt engineer (rough thoughts into a structured AI prompt), or **your own prompt**, typed under Cleanup & summary. The selection's language is detected from its words, so a Dutch selection comes back in Dutch; a selection too short to tell uses the Language setting. |
 | `Ctrl+Alt+Space` | Hold, say what to do with the selected text ("make this more formal"), release. |
 | `Ctrl+Alt+Z` | Undo the cleanup: pastes the last dictation (or the text a transform replaced) as it was. |
 | `Ctrl+Alt+V` | Pastes the last dictation again. |
@@ -213,6 +216,14 @@ whisper-server -m ggml-large-v3.bin --host 0.0.0.0 --port 8080 --inference-path 
 
 The URL can be the base (`http://host:8000`), `.../v1`, or the full endpoint. An API key is optional
 and sent as a Bearer token.
+
+## OpenRouter
+
+Pick **OpenRouter** in the Engine tab for hosted speech to text, or under Cleanup & summary → Text
+model for hosted cleanup, summaries and transforms. Both use one API key (from
+`openrouter.ai/keys`), each with its own model. The model fields suggest ids from OpenRouter's
+public model list. Defaults are `openai/whisper-large-v3` and `google/gemini-2.5-flash-lite`.
+Audio or text then goes to OpenRouter and the model's provider, and is billed per use.
 
 ## Speed (local, Intel Core Ultra 5 125U, CPU only, 7 s clip)
 

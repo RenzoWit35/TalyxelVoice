@@ -10,6 +10,46 @@ pub enum Engine {
     /// Any OpenAI-compatible `/v1/audio/transcriptions` server (speaches,
     /// faster-whisper-server, whisper.cpp `server`, ...).
     Remote,
+    /// OpenRouter's hosted models, with the user's own API key.
+    OpenRouter,
+}
+
+pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
+
+/// One OpenRouter account for both jobs, with a model each.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenRouterSettings {
+    pub api_key: String,
+    /// Speech to text, used when `Settings::engine` is OpenRouter.
+    pub stt_model: String,
+    /// Cleanup, summaries and transforms, used when the text model's engine
+    /// is OpenRouter.
+    pub text_model: String,
+}
+
+impl Default for OpenRouterSettings {
+    fn default() -> Self {
+        Self {
+            api_key: String::new(),
+            stt_model: "openai/whisper-large-v3".into(),
+            text_model: "google/gemini-2.5-flash-lite".into(),
+        }
+    }
+}
+
+impl OpenRouterSettings {
+    fn endpoint(&self, model: &str) -> RemoteSettings {
+        RemoteSettings { url: OPENROUTER_URL.into(), api_key: self.api_key.trim().into(), model: model.trim().into() }
+    }
+
+    pub fn stt(&self) -> RemoteSettings {
+        self.endpoint(&self.stt_model)
+    }
+
+    pub fn text(&self) -> RemoteSettings {
+        self.endpoint(&self.text_model)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +103,8 @@ pub enum Transform {
     Formal,
     /// Rough thoughts into a structured prompt for an AI assistant.
     Prompt,
+    /// Whatever `Settings::custom_transform` says.
+    Custom,
 }
 
 /// Cleanup for one application, chosen by the focused window's executable.
@@ -95,6 +137,8 @@ pub enum FormatStyle {
     Timelog,
     /// A structured prompt for an AI assistant: goal, requirements, constraints.
     Prompt,
+    /// Whatever `Settings::custom_format` says.
+    Custom,
 }
 
 /// The model that formats and summarizes: llama-server bundled with the app,
@@ -186,10 +230,14 @@ pub struct Settings {
     /// Rewrites the selected text with `transform`.
     pub transform_hotkey: String,
     pub transform: Transform,
+    /// The user's own instruction for `Transform::Custom`.
+    pub custom_transform: String,
     /// Hold, say what to do with the selected text, release.
     pub command_hotkey: String,
     pub polish: Polish,
     pub format_style: FormatStyle,
+    /// The user's own instruction for `FormatStyle::Custom`.
+    pub custom_format: String,
     /// Overrides `polish`/`format_style` for particular applications.
     pub app_modes: Vec<AppMode>,
     pub text_model: TextModelSettings,
@@ -200,6 +248,8 @@ pub struct Settings {
     /// there is one.
     pub gpu: bool,
     pub remote: RemoteSettings,
+    /// Shared by the Engine tab and the text model.
+    pub openrouter: OpenRouterSettings,
     /// Whisper language code, or "auto".
     pub language: String,
     /// Languages you mix while speaking; steers whisper toward code-switching.
@@ -233,15 +283,18 @@ impl Default for Settings {
             repaste_hotkey: "Ctrl+Alt+V".into(),
             transform_hotkey: "Ctrl+Alt+P".into(),
             transform: Transform::Polish,
+            custom_transform: String::new(),
             command_hotkey: "Ctrl+Alt+Space".into(),
             polish: Polish::Clean,
             format_style: FormatStyle::Text,
+            custom_format: String::new(),
             app_modes: Vec::new(),
             text_model: TextModelSettings::default(),
             engine: Engine::Local,
             local_model: "small-q5_1".into(),
             gpu: true,
             remote: RemoteSettings::default(),
+            openrouter: OpenRouterSettings::default(),
             language: "auto".into(),
             spoken_languages: Vec::new(),
             dictionary: Vec::new(),
@@ -367,6 +420,28 @@ mod tests {
             [("talixel".to_owned(), "Talyxel".to_owned()), ("a".to_owned(), "b".to_owned())]
         );
         assert_eq!(s.initial_prompt(), "Vocabulary: Talyxel, Tauri, Kubernetes.");
+    }
+
+    #[test]
+    fn openrouter_settings() {
+        // Settings saved before OpenRouter existed still load, with defaults.
+        let old: Settings = serde_json::from_str(r#"{"engine":"remote","transform":"list"}"#).unwrap();
+        assert_eq!(old.engine, Engine::Remote);
+        assert!(old.openrouter.api_key.is_empty());
+        assert!(!old.openrouter.stt_model.is_empty());
+
+        let s: Settings = serde_json::from_str(
+            r#"{"engine":"openrouter","text_model":{"engine":"openrouter"},"transform":"custom",
+                "format_style":"custom","openrouter":{"api_key":" sk-or-1 ","text_model":"x/y"}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.engine, Engine::OpenRouter);
+        assert_eq!(s.text_model.engine, Engine::OpenRouter);
+        assert_eq!(s.transform, Transform::Custom);
+        assert_eq!(s.format_style, FormatStyle::Custom);
+        let text = s.openrouter.text();
+        assert_eq!((text.url.as_str(), text.api_key.as_str(), text.model.as_str()), (OPENROUTER_URL, "sk-or-1", "x/y"));
+        assert_eq!(s.openrouter.stt().model, OpenRouterSettings::default().stt_model);
     }
 
     #[test]
