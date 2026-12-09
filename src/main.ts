@@ -1,15 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-type Engine = "local" | "remote";
+type Engine = "local" | "remote" | "openrouter";
 type Polish = "off" | "clean" | "medium" | "format";
-type FormatStyle = "text" | "note" | "list" | "timelog" | "prompt";
+type FormatStyle = "text" | "note" | "list" | "timelog" | "prompt" | "custom";
 
 interface Remote {
   url: string;
   api_key: string;
   model: string;
 }
+
+interface OpenRouter {
+  api_key: string;
+  stt_model: string;
+  text_model: string;
+}
+
+/// Where the backend sends OpenRouter requests (settings::OPENROUTER_URL).
+const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 
 interface Settings {
   hotkey: string;
@@ -18,15 +27,18 @@ interface Settings {
   repaste_hotkey: string;
   transform_hotkey: string;
   transform: Transform;
+  custom_transform: string;
   command_hotkey: string;
   polish: Polish;
   format_style: FormatStyle;
+  custom_format: string;
   app_modes: AppMode[];
   text_model: { engine: Engine; local_model: string; remote: Remote };
   engine: Engine;
   local_model: string;
   gpu: boolean;
   remote: Remote;
+  openrouter: OpenRouter;
   language: string;
   spoken_languages: string[];
   dictionary: string[];
@@ -65,7 +77,7 @@ interface FilesStatus {
   log: { ok: boolean; text: string }[];
 }
 
-type Transform = "polish" | "list" | "translate" | "shorter" | "friendlier" | "formal" | "prompt";
+type Transform = "polish" | "list" | "translate" | "shorter" | "friendlier" | "formal" | "prompt" | "custom";
 
 interface Note {
   id: number;
@@ -154,7 +166,11 @@ document.querySelectorAll<HTMLButtonElement>(".nav").forEach((btn) =>
 // --- rendering ---
 function renderBadge() {
   const label =
-    settings.engine === "local" ? `On device · ${settings.local_model}` : `Server · ${settings.remote.model || "default"}`;
+    settings.engine === "local"
+      ? `On device · ${settings.local_model}`
+      : settings.engine === "openrouter"
+        ? `OpenRouter · ${settings.openrouter.stt_model || "no model"}`
+        : `Server · ${settings.remote.model || "default"}`;
   $("engine-badge").textContent = label;
   $("hotkey-hint").textContent = settings.hotkey;
   $("summary-hint").textContent = settings.summary_hotkey || "(off)";
@@ -223,7 +239,14 @@ const POLISH_HINTS: Record<Polish, string> = {
 };
 
 const POLISH_LABELS: Record<Polish, string> = { off: "As spoken", clean: "Clean up", medium: "Medium", format: "Format" };
-const FORMAT_LABELS: Record<FormatStyle, string> = { text: "Text", note: "Note", list: "List", timelog: "Time log", prompt: "Prompt" };
+const FORMAT_LABELS: Record<FormatStyle, string> = {
+  text: "Text",
+  note: "Note",
+  list: "List",
+  timelog: "Time log",
+  prompt: "Prompt",
+  custom: "Your prompt",
+};
 
 function select<T extends string>(labels: Record<T, string>, value: T, onchange: (v: T) => void) {
   const el = document.createElement("select");
@@ -272,6 +295,7 @@ const FORMAT_STYLE_HINTS: Record<FormatStyle, string> = {
   list: "Everything as bullets, with a heading if you say what the list is for.",
   timelog: "Time spent and subject first (only if you say the time), then what you did, in the past tense. For hour logs and tickets.",
   prompt: "Rough thoughts become a structured prompt for an AI assistant: goal, requirements, constraints. For ChatGPT, Claude, Cursor.",
+  custom: "The text model does what you write below with every dictation. Applications set to Format · Your prompt use it too.",
 };
 
 function renderPolish() {
@@ -284,11 +308,15 @@ function renderPolish() {
     r.checked = r.value === settings.format_style;
   });
   $("format-style-hint").textContent = FORMAT_STYLE_HINTS[settings.format_style];
+  $("custom-format-field").hidden = settings.format_style !== "custom";
+  $("custom-transform-field").hidden = settings.transform !== "custom";
   document.querySelectorAll<HTMLInputElement>('input[name="text-engine"]').forEach((r) => {
     r.checked = r.value === settings.text_model.engine;
   });
   $("text-local").hidden = settings.text_model.engine !== "local";
   $("text-remote").hidden = settings.text_model.engine !== "remote";
+  $("text-openrouter").hidden = settings.text_model.engine !== "openrouter";
+  if (settings.text_model.engine === "openrouter") loadOpenRouterModels(false);
 }
 
 function renderEngine() {
@@ -297,6 +325,33 @@ function renderEngine() {
   });
   $("engine-local").hidden = settings.engine !== "local";
   $("engine-remote").hidden = settings.engine !== "remote";
+  $("engine-openrouter").hidden = settings.engine !== "openrouter";
+  if (settings.engine === "openrouter") loadOpenRouterModels(true);
+}
+
+/// Fills a model field's suggestions from OpenRouter's public model list,
+/// once per kind. Offline it simply stays empty; any id can be typed.
+const openRouterLoaded = new Set<boolean>();
+function loadOpenRouterModels(transcription: boolean) {
+  if (openRouterLoaded.has(transcription)) return;
+  openRouterLoaded.add(transcription);
+  invoke<string[]>("openrouter_models", { transcription })
+    .then((ids) => $(transcription ? "or-stt-models" : "or-text-models").replaceChildren(...ids.map((id) => new Option(id))))
+    .catch(() => openRouterLoaded.delete(transcription));
+}
+
+/// Runs a connection test and shows the outcome next to its button.
+async function testConnection(statusId: string, command: string, remote: Remote) {
+  const status = $(statusId);
+  status.className = "status";
+  status.textContent = "Testing…";
+  try {
+    status.textContent = await invoke<string>(command, { remote });
+    status.classList.add("ok");
+  } catch (e) {
+    status.textContent = String(e);
+    status.classList.add("bad");
+  }
 }
 
 async function renderModels() {
@@ -525,18 +580,7 @@ function bindInputs() {
   model.oninput = () => ((settings.remote.model = model.value.trim()), save());
   key.oninput = () => ((settings.remote.api_key = key.value.trim()), save());
 
-  $("remote-test").onclick = async () => {
-    const status = $("remote-status");
-    status.className = "status";
-    status.textContent = "Testing…";
-    try {
-      status.textContent = await invoke<string>("test_remote", { remote: settings.remote });
-      status.classList.add("ok");
-    } catch (e) {
-      status.textContent = String(e);
-      status.classList.add("bad");
-    }
-  };
+  $("remote-test").onclick = () => testConnection("remote-status", "test_remote", settings.remote);
 
   const language = $<HTMLSelectElement>("language");
   language.value = settings.language;
@@ -608,7 +652,16 @@ function bindInputs() {
   bindHotkey("command-hotkey", "command_hotkey");
   const transform = $<HTMLSelectElement>("transform");
   transform.value = settings.transform;
-  transform.onchange = () => ((settings.transform = transform.value as Transform), save(true));
+  transform.onchange = () => {
+    settings.transform = transform.value as Transform;
+    renderPolish();
+    save(true);
+  };
+  for (const [id, field] of [["custom-transform", "custom_transform"], ["custom-format", "custom_format"]] as const) {
+    const input = $<HTMLTextAreaElement>(id);
+    input.value = settings[field];
+    input.oninput = () => ((settings[field] = input.value), save());
+  }
 
   document.querySelectorAll<HTMLInputElement>('input[name="polish"]').forEach((r) =>
     r.addEventListener("change", () => {
@@ -637,18 +690,27 @@ function bindInputs() {
     input.value = textRemote[field];
     input.oninput = () => ((textRemote[field] = input.value.trim()), save());
   }
-  $("text-test").onclick = async () => {
-    const status = $("text-status");
-    status.className = "status";
-    status.textContent = "Testing…";
-    try {
-      status.textContent = await invoke<string>("test_text_remote", { remote: textRemote });
-      status.classList.add("ok");
-    } catch (e) {
-      status.textContent = String(e);
-      status.classList.add("bad");
-    }
-  };
+  $("text-test").onclick = () => testConnection("text-status", "test_text_remote", textRemote);
+
+  // One OpenRouter key, shown in both tabs.
+  const or = settings.openrouter;
+  const keys = [...document.querySelectorAll<HTMLInputElement>(".or-key")];
+  for (const key of keys) {
+    key.value = or.api_key;
+    key.oninput = () => {
+      or.api_key = key.value.trim();
+      for (const other of keys) if (other !== key) other.value = key.value;
+      save();
+    };
+  }
+  for (const [id, field] of [["or-stt-model", "stt_model"], ["or-text-model", "text_model"]] as const) {
+    const input = $<HTMLInputElement>(id);
+    input.value = or[field];
+    input.oninput = () => ((or[field] = input.value.trim()), save());
+  }
+  const endpoint = (model: string): Remote => ({ url: OPENROUTER_URL, api_key: or.api_key, model });
+  $("or-stt-test").onclick = () => testConnection("or-stt-status", "test_remote", endpoint(or.stt_model));
+  $("or-text-test").onclick = () => testConnection("or-text-status", "test_text_remote", endpoint(or.text_model));
 }
 
 function bindHotkey(id: string, key: HotkeyField) {

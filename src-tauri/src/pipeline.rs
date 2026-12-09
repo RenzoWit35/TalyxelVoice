@@ -280,6 +280,7 @@ fn engine_label(settings: &Settings) -> String {
     match settings.engine {
         Engine::Local => format!("local · {}", settings.local_model),
         Engine::Remote => format!("server · {}", settings.remote.model),
+        Engine::OpenRouter => format!("openrouter · {}", settings.openrouter.stt_model),
     }
 }
 
@@ -288,6 +289,7 @@ fn text_model_label(settings: &Settings) -> String {
     match cfg.engine {
         Engine::Local => format!("local · {}", cfg.local_model),
         Engine::Remote => format!("server · {}", if cfg.remote.model.is_empty() { "default" } else { &cfg.remote.model }),
+        Engine::OpenRouter => format!("openrouter · {}", settings.openrouter.text_model),
     }
 }
 
@@ -306,7 +308,7 @@ pub fn transform(app: &AppHandle) {
     let focused = platform::focused_app();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let task = Task::Transform(settings.transform);
+        let task = Task::transform(settings.transform, &settings);
         let result = rewrite_selection(&app, &settings, &focused, task, None).await;
         *app.state::<AppState>().dictation.lock().unwrap() = Dictation::Idle;
         match result {
@@ -344,14 +346,14 @@ async fn rewrite_selection(
     let message = match &task {
         Task::Command(instruction) => format!("“{instruction}”"),
         Task::Transform(t) => format!("{t:?}"),
+        Task::Custom(_) => "Your prompt".to_owned(),
         _ => "Working".to_owned(),
     };
     pill(app, Pill::Working { message });
     show_pill(app);
 
     let state = app.state::<AppState>();
-    let cfg = &settings.text_model;
-    let text = polish::apply(cfg, &state.text_model, &state.models_dir, &task, &selection, language)
+    let text = polish::apply(settings, &state.text_model, &state.models_dir, &task, &selection, language)
         .await
         .map_err(|e| anyhow::anyhow!("Couldn't rewrite it: {e}"))?;
     let latency_ms = started.elapsed().as_millis() as u64;

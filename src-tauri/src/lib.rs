@@ -264,6 +264,13 @@ async fn test_text_remote(remote: RemoteSettings) -> CmdResult<String> {
     polish::test_remote(&remote).await.map_err(|e| format!("{e:#}"))
 }
 
+/// OpenRouter's model ids, for the model fields' suggestions: speech to text
+/// when `transcription`, chat models otherwise.
+#[tauri::command]
+async fn openrouter_models(transcription: bool) -> CmdResult<Vec<String>> {
+    net::openrouter_models(transcription).await.map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
 fn get_history(state: State<AppState>) -> Vec<HistoryEntry> {
     state.history.lock().unwrap().entries()
@@ -392,9 +399,9 @@ fn get_capture(state: State<AppState>) -> Option<u64> {
 async fn rewrite(app: AppHandle, text: String, transform: Transform) -> CmdResult<String> {
     let state = app.state::<AppState>();
     let settings = state.settings.lock().unwrap().clone();
-    let task = polish::Task::Transform(transform);
+    let task = polish::Task::transform(transform, &settings);
     let language = polish::detect_language(&text).or_else(|| settings.language_code());
-    polish::apply(&settings.text_model, &state.text_model, &state.models_dir, &task, &text, language)
+    polish::apply(&settings, &state.text_model, &state.models_dir, &task, &text, language)
         .await
         .map_err(|e| format!("{e:#}"))
 }
@@ -567,6 +574,7 @@ fn mobile_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'sta
         list_text_models,
         download_model,
         test_remote,
+        openrouter_models,
         test_text_remote,
         get_history,
         clear_history,
@@ -728,6 +736,7 @@ pub fn run() {
             download_model,
             test_text_remote,
             test_remote,
+            openrouter_models,
             get_history,
             clear_history,
             list_notes,

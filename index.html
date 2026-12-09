@@ -80,6 +80,7 @@
                     <option value="formal">More formal</option>
                     <option value="translate">Translate to English</option>
                     <option value="prompt">Prompt engineer</option>
+                    <option value="custom">Your own prompt</option>
                   </select>
                   <button id="note-apply" class="btn">Apply</button>
                   <button id="note-undo" class="btn ghost" hidden>Undo</button>
@@ -148,11 +149,12 @@
         <section class="tab" id="tab-engine">
           <header>
             <h1>Engine</h1>
-            <p class="muted">Run whisper on this machine, or send audio to your own server running a bigger model.</p>
+            <p class="muted">Run whisper on this machine, send audio to your own server running a bigger model, or use OpenRouter.</p>
           </header>
           <div class="segmented" role="radiogroup">
             <label><input type="radio" name="engine" value="local" /> <span>On this device</span></label>
             <label><input type="radio" name="engine" value="remote" /> <span>My server</span></label>
+            <label><input type="radio" name="engine" value="openrouter" /> <span>OpenRouter</span></label>
           </div>
 
           <div id="engine-local" class="card">
@@ -176,6 +178,21 @@
               <span id="remote-status" class="status"></span>
             </div>
           </div>
+
+          <div id="engine-openrouter" class="card" hidden>
+            <h2>OpenRouter</h2>
+            <p class="muted small">
+              Hosted speech to text with your own API key from <code>openrouter.ai/keys</code>. OpenRouter bills
+              per minute of audio. Your recordings leave this machine.
+            </p>
+            <label class="field">API key <span class="muted small">(the same key as the text model's)</span><input id="or-stt-key" class="or-key" type="password" autocomplete="off" placeholder="sk-or-…" /></label>
+            <label class="field">Model<input id="or-stt-model" list="or-stt-models" placeholder="openai/whisper-large-v3" /></label>
+            <datalist id="or-stt-models"></datalist>
+            <div class="row">
+              <button id="or-stt-test" class="btn">Test connection</button>
+              <span id="or-stt-status" class="status"></span>
+            </div>
+          </div>
         </section>
 
         <section class="tab" id="tab-cleanup">
@@ -197,8 +214,12 @@
               <label><input type="radio" name="format-style" value="list" /> <span>List</span></label>
               <label><input type="radio" name="format-style" value="timelog" /> <span>Time log</span></label>
               <label><input type="radio" name="format-style" value="prompt" /> <span>Prompt</span></label>
+              <label><input type="radio" name="format-style" value="custom" /> <span>Your prompt</span></label>
             </div>
             <p class="muted small hint" id="format-style-hint"></p>
+            <label class="field" id="custom-format-field" hidden>Your prompt <span class="muted small">what the text model should do with every dictation</span>
+              <textarea id="custom-format" rows="4" placeholder="Write this as a short, friendly WhatsApp message. Keep my own words where you can."></textarea>
+            </label>
           </div>
 
           <label class="field">Summary hotkey <span class="muted small">hold it, talk, and a short summary is pasted</span>
@@ -225,9 +246,13 @@
                   <option value="friendlier">Friendlier</option>
                   <option value="formal">More formal</option>
                   <option value="prompt">Prompt engineer: thoughts into a structured AI prompt</option>
+                  <option value="custom">Your own prompt…</option>
                 </select>
               </label>
             </div>
+            <label class="field" id="custom-transform-field" hidden>Your prompt <span class="muted small">what to do with the selected text; also under Notes</span>
+              <textarea id="custom-transform" rows="4" placeholder="Rewrite this as a LinkedIn post: a strong first line, short paragraphs, no hashtags."></textarea>
+            </label>
             <label class="field">Command hotkey <span class="muted small">hold it, say "make this more formal", release</span>
               <input id="command-hotkey" class="hotkey" readonly />
             </label>
@@ -246,10 +271,11 @@
 
           <div class="card">
             <h2>Text model</h2>
-            <p class="muted small">Formats and summarizes. Your own words never leave this machine unless you pick a server.</p>
+            <p class="muted small">Formats and summarizes. Your own words never leave this machine unless you pick a server or OpenRouter.</p>
             <div class="segmented" role="radiogroup">
               <label><input type="radio" name="text-engine" value="local" /> <span>On this device</span></label>
               <label><input type="radio" name="text-engine" value="remote" /> <span>My server</span></label>
+              <label><input type="radio" name="text-engine" value="openrouter" /> <span>OpenRouter</span></label>
             </div>
             <div id="text-local">
               <p class="muted small hint">
@@ -269,6 +295,19 @@
               <div class="row">
                 <button id="text-test" class="btn">Test connection</button>
                 <span id="text-status" class="status"></span>
+              </div>
+            </div>
+            <div id="text-openrouter" hidden>
+              <p class="muted small hint">
+                Hundreds of hosted models with your own API key from <code>openrouter.ai/keys</code>, paid per use.
+                Cleanup, summaries and transforms are then sent to OpenRouter and the model's provider.
+              </p>
+              <label class="field">API key <span class="muted small">(the same key as under Engine)</span><input id="or-text-key" class="or-key" type="password" autocomplete="off" placeholder="sk-or-…" /></label>
+              <label class="field">Model <span class="muted small">(OpenRouter's id, e.g. google/gemini-2.5-flash-lite)</span><input id="or-text-model" list="or-text-models" placeholder="google/gemini-2.5-flash-lite" /></label>
+              <datalist id="or-text-models"></datalist>
+              <div class="row">
+                <button id="or-text-test" class="btn">Test connection</button>
+                <span id="or-text-status" class="status"></span>
               </div>
             </div>
           </div>
